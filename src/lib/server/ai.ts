@@ -1,117 +1,62 @@
 /**
- * AI Integration for Phase 2
- * Handles image analysis using OpenAI GPT-4o Vision
+ * Reads the mood of a photo with an OpenAI vision model
  */
 
 import OpenAI from 'openai';
-import { OPENAI_API_KEY } from '$env/static/private';
 import { env } from '$env/dynamic/private';
 import type { MoodAnalysis } from '$lib/types/phase2';
+import { required } from './config';
 
-const openai = new OpenAI({
-	apiKey: OPENAI_API_KEY
-});
-
-// Optional: Allow custom model via environment variable
-const OPENAI_MODEL = env.OPENAI_MODEL;
+const DEFAULT_MODEL = 'gpt-6-luna';
 
 /**
- * Helper function to try multiple OpenAI models with automatic fallback
+ * Send the photo and the prompt to OpenAI, and return the JSON text it answers with
  */
-async function analyzeWithFallback(
+async function askAboutImage(
 	imageBase64: string,
 	imageType: string,
 	prompt: string
 ): Promise<string> {
-	// Build model list with environment variable first, then fallbacks
-	const models = [OPENAI_MODEL || 'gpt-4-turbo', 'gpt-4o', 'gpt-4-vision-preview'];
+	const openai = new OpenAI({
+		apiKey: required('OPENAI_API_KEY'),
+		baseURL: env.OPENAI_BASE_URL // Only set by the browser tests
+	});
 
-	// Remove duplicates while preserving order
-	const uniqueModels = [...new Set(models)];
-
-	let lastError: Error | null = null;
-
-	for (const model of uniqueModels) {
-		try {
-			console.warn(`🔍 Attempting image analysis with model: ${model}`);
-
-			const response = await openai.chat.completions.create({
-				model,
-				messages: [
+	const response = await openai.chat.completions.create({
+		model: env.OPENAI_MODEL || DEFAULT_MODEL,
+		messages: [
+			{
+				role: 'user',
+				content: [
 					{
-						role: 'user',
-						content: [
-							{
-								type: 'image_url',
-								image_url: {
-									url: `data:${imageType};base64,${imageBase64}`,
-									detail: 'low' // Optimized for 512x512 images - saves 20-30% tokens
-								}
-							},
-							{
-								type: 'text',
-								text: prompt
-							}
-						]
+						type: 'image_url',
+						image_url: {
+							url: `data:${imageType};base64,${imageBase64}`,
+							detail: 'low' // Photos arrive already shrunk to 512x512
+						}
+					},
+					{
+						type: 'text',
+						text: prompt
 					}
-				],
-				max_tokens: 800, // Reduced from 1024 - sufficient for 8-12 tracks
-				response_format: { type: 'json_object' }
-			});
-
-			// Validate response structure
-			if (!response.choices || response.choices.length === 0) {
-				throw new Error('OpenAI returned no response choices');
+				]
 			}
+		],
+		reasoning_effort: 'low',
+		max_completion_tokens: 4000, // The answer is about 500 tokens; reasoning uses the same budget
+		response_format: { type: 'json_object' }
+	});
 
-			const choice = response.choices[0];
-			console.warn(`Model ${model} finish_reason:`, choice.finish_reason);
-
-			// Handle different finish reasons
-			if (choice.finish_reason === 'content_filter') {
-				throw new Error(
-					'Image was flagged by OpenAI content policy. Please try a different image.'
-				);
-			}
-
-			if (choice.finish_reason === 'length') {
-				throw new Error('Response was too long and was cut off. This is unexpected.');
-			}
-
-			if (!choice.message) {
-				throw new Error('OpenAI response missing message object');
-			}
-
-			const content = choice.message.content;
-			if (!content) {
-				console.error(`Empty content with finish_reason: ${choice.finish_reason}`);
-				throw new Error(
-					`OpenAI returned no content (finish_reason: ${choice.finish_reason || 'unknown'})`
-				);
-			}
-
-			console.warn(`✓ Successfully analyzed image with model: ${model}`);
-			return content;
-		} catch (error) {
-			const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-			console.error(`✗ Model ${model} failed:`, errorMessage);
-
-			lastError = error instanceof Error ? error : new Error(errorMessage);
-
-			// If this is the last model, re-throw the error
-			if (model === uniqueModels[uniqueModels.length - 1]) {
-				console.error('All models failed. Last error:', errorMessage);
-				throw lastError;
-			}
-
-			// Otherwise, try the next model
-			console.warn(`Falling back to next model...`);
-			continue;
-		}
+	const choice = response.choices[0];
+	if (choice?.finish_reason === 'content_filter' || choice?.message.refusal) {
+		throw new Error('Image was flagged by OpenAI content policy. Please try a different image.');
 	}
 
-	// Should never reach here, but just in case
-	throw lastError || new Error('All OpenAI models failed to analyze the image');
+	if (!choice?.message.content) {
+		throw new Error(`OpenAI returned no content (${choice?.finish_reason ?? 'no choices'})`);
+	}
+
+	return choice.message.content;
 }
 
 /**
@@ -184,10 +129,7 @@ Respond ONLY with the JSON — no explanations, no markdown, no commentary.
 `;
 
 	try {
-		// Use fallback strategy to try multiple models
-		const content = await analyzeWithFallback(imageBase64, imageType, prompt);
-
-		console.log('AI Content:', content);
+		const content = await askAboutImage(imageBase64, imageType, prompt);
 
 		// Parse JSON response
 		const analysis = JSON.parse(content) as MoodAnalysis;
@@ -204,22 +146,9 @@ Respond ONLY with the JSON — no explanations, no markdown, no commentary.
 
 		return analysis;
 	} catch (error) {
-		console.warn(`Error generating image analysis: ${error}`);
+		console.error('Image analysis failed:', error);
 		throw new Error(
 			`Failed to analyze image: ${error instanceof Error ? error.message : 'Unknown error'}`
 		);
 	}
-}
-
-/**
- * Validate MoodAnalysis response
- */
-export function validateMoodAnalysis(analysis: any): analysis is MoodAnalysis {
-	return (
-		typeof analysis === 'object' &&
-		Array.isArray(analysis.mood_tags) &&
-		['low', 'medium', 'high'].includes(analysis.energy_level) &&
-		Array.isArray(analysis.recommended_genres) &&
-		typeof analysis.suggested_playlist_title === 'string'
-	);
 }
