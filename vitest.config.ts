@@ -14,7 +14,8 @@ export default defineConfig({
 			'**/dist/**',
 			'**/.svelte-kit/**',
 			'src/lib/server/**/*.test.ts',
-			'tests/e2e/**' // Exclude Playwright tests from Vitest
+			'tests/e2e/**', // Exclude Playwright tests from Vitest
+			'tests/smoke/**'
 		],
 		environment: 'jsdom',
 		globals: true,

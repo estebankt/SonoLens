@@ -1,8 +1,12 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { DEMO_TRACKS } from '$lib/demo-data';
+import { SPOTIFY_API_BASE_URL } from '$lib/spotify';
+import { getAccessToken } from '$lib/server/session';
 
-export const GET: RequestHandler = async ({ url, cookies }) => {
+export const GET: RequestHandler = async (event) => {
+	const { url, cookies } = event;
+
 	// Get search query from URL params
 	const query = url.searchParams.get('q');
 
@@ -23,8 +27,8 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		return json({ success: true, tracks: searchResults });
 	}
 
-	// Get access token from cookies
-	const accessToken = cookies.get('spotify_access_token');
+	// Check if user is authenticated
+	const accessToken = await getAccessToken(event);
 	if (!accessToken) {
 		return json({ success: false, error: 'Not authenticated' }, { status: 401 });
 	}
@@ -32,7 +36,7 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 	try {
 		// Call Spotify Search API
 		const response = await fetch(
-			`https://api.spotify.com/v1/search?q=${encodeURIComponent(query)}&type=track&limit=10`,
+			`${SPOTIFY_API_BASE_URL}/search?q=${encodeURIComponent(query)}&type=track&limit=10`,
 			{
 				headers: { Authorization: `Bearer ${accessToken}` }
 			}

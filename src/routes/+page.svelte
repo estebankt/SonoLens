@@ -9,7 +9,10 @@
 		no_verifier: 'Session expired. Please try logging in again.',
 		token_exchange_failed: 'Failed to exchange authorization code. Please try again.',
 		profile_fetch_failed: 'Could not fetch your profile. Please try again.',
-		session_expired: 'Your session has expired. Please log in again.'
+		session_expired: 'Your session has expired. Please log in again.',
+		not_invited:
+			"Spotify only lets people I've added use this app, and your account isn't one of them. The demo works for everyone.",
+		login_unavailable: "Spotify login isn't set up on this copy of SonoLens. Try the demo instead."
 	};
 
 	const errorMessage = error ? errorMessages[error] || 'An unknown error occurred.' : null;

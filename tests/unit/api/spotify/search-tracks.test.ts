@@ -1,26 +1,29 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { GET } from '../../../../src/routes/api/spotify/search-tracks/+server';
-import {
-	createMockRequestEvent,
-	createMockCookies
-} from '../../../../tests/unit/helpers/sveltekit-mocks';
+import { createMockRequestEvent } from '../../../../tests/unit/helpers/sveltekit-mocks';
 import { mockSearchResponse } from '../../../../tests/unit/helpers/fixtures';
 
 // Mock global fetch
 const fetchMock = vi.fn();
 global.fetch = fetchMock;
 
+vi.mock('$lib/server/session', () => ({
+	getAccessToken: vi.fn()
+}));
+
+import { getAccessToken } from '$lib/server/session';
+
 describe('API: /api/spotify/search-tracks', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.mocked(getAccessToken).mockResolvedValue('mock-access-token');
 	});
 
 	describe('GET', () => {
 		it('should return 400 when query is missing', async () => {
 			const mockEvent = createMockRequestEvent({
-				url: new URL('http://localhost:5173/api/spotify/search-tracks'),
-				cookies: createMockCookies({ access: 'mock-token' })
+				url: new URL('http://localhost:5173/api/spotify/search-tracks')
 			});
 
 			const response = await GET(mockEvent as any);
@@ -32,9 +35,10 @@ describe('API: /api/spotify/search-tracks', () => {
 		});
 
 		it('should return 401 when user is not authenticated', async () => {
+			vi.mocked(getAccessToken).mockResolvedValue(null);
+
 			const mockEvent = createMockRequestEvent({
-				url: new URL('http://localhost:5173/api/spotify/search-tracks?q=test'),
-				cookies: createMockCookies({}) // No tokens
+				url: new URL('http://localhost:5173/api/spotify/search-tracks?q=test')
 			});
 
 			const response = await GET(mockEvent as any);
@@ -52,8 +56,7 @@ describe('API: /api/spotify/search-tracks', () => {
 			});
 
 			const mockEvent = createMockRequestEvent({
-				url: new URL('http://localhost:5173/api/spotify/search-tracks?q=Holocene'),
-				cookies: createMockCookies({ access: 'mock-token' })
+				url: new URL('http://localhost:5173/api/spotify/search-tracks?q=Holocene')
 			});
 
 			const response = await GET(mockEvent as any);
@@ -62,7 +65,7 @@ describe('API: /api/spotify/search-tracks', () => {
 			expect(fetchMock).toHaveBeenCalledWith(
 				expect.stringContaining('q=Holocene'),
 				expect.objectContaining({
-					headers: { Authorization: 'Bearer mock-token' }
+					headers: { Authorization: 'Bearer mock-access-token' }
 				})
 			);
 			expect(response.status).toBe(200);
@@ -79,8 +82,7 @@ describe('API: /api/spotify/search-tracks', () => {
 			});
 
 			const mockEvent = createMockRequestEvent({
-				url: new URL('http://localhost:5173/api/spotify/search-tracks?q=test'),
-				cookies: createMockCookies({ access: 'mock-token' })
+				url: new URL('http://localhost:5173/api/spotify/search-tracks?q=test')
 			});
 
 			const response = await GET(mockEvent as any);
@@ -99,8 +101,7 @@ describe('API: /api/spotify/search-tracks', () => {
 			});
 
 			const mockEvent = createMockRequestEvent({
-				url: new URL('http://localhost:5173/api/spotify/search-tracks?q=test'),
-				cookies: createMockCookies({ access: 'mock-token' })
+				url: new URL('http://localhost:5173/api/spotify/search-tracks?q=test')
 			});
 
 			const response = await GET(mockEvent as any);
@@ -115,8 +116,7 @@ describe('API: /api/spotify/search-tracks', () => {
 			fetchMock.mockRejectedValueOnce(new Error('Network error'));
 
 			const mockEvent = createMockRequestEvent({
-				url: new URL('http://localhost:5173/api/spotify/search-tracks?q=test'),
-				cookies: createMockCookies({ access: 'mock-token' })
+				url: new URL('http://localhost:5173/api/spotify/search-tracks?q=test')
 			});
 
 			const response = await GET(mockEvent as any);
