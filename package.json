@@ -4,18 +4,20 @@
 	"version": "0.0.1",
 	"type": "module",
 	"engines": {
-		"node": ">=20.0.0"
+		"node": ">=24.2.0"
 	},
 	"scripts": {
 		"dev": "vite dev",
-		"build": "vite build",
-		"preview": "vite preview",
+		"build": "vite build && npm run bundle",
+		"bundle": "wrangler deploy --dry-run --outdir .svelte-kit/worker && cp .svelte-kit/worker/_worker.js .svelte-kit/cloudflare/",
+		"preview": "wrangler dev --ip 127.0.0.1 --port 4173 --show-interactive-dev-session=false",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"test:e2e": "playwright test",
+		"test:smoke": "playwright test --project=smoke",
 		"test:e2e:ui": "playwright test --ui",
 		"test:e2e:headed": "playwright test --headed",
 		"test:e2e:debug": "playwright test --debug",
@@ -24,7 +26,7 @@
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.57.0",
-		"@sveltejs/adapter-vercel": "^6.1.2",
+		"@sveltejs/adapter-cloudflare": "^7.2.10",
 		"@sveltejs/kit": "^2.48.5",
 		"@sveltejs/vite-plugin-svelte": "^6.2.1",
 		"@tailwindcss/postcss": "^4.1.17",
@@ -46,9 +48,9 @@
 		"svelte-eslint-parser": "^1.4.0",
 		"tailwindcss": "^4.1.17",
 		"typescript": "^5.9.3",
-		"vercel": "^48.10.14",
 		"vite": "^7.2.2",
-		"vitest": "^4.0.14"
+		"vitest": "^4.0.14",
+		"wrangler": "^4.177.0"
 	},
 	"dependencies": {
 		"cookie": "^1.0.2",

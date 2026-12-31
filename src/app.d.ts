@@ -6,7 +6,12 @@ declare global {
 		// interface Locals {}
 		// interface PageData {}
 		// interface PageState {}
-		// interface Platform {}
+		interface Platform {
+			env: {
+				/** Set by Cloudflare: https://developers.cloudflare.com/workers/runtime-apis/bindings/version-metadata/ */
+				VERSION: { id: string; tag: string; timestamp: string };
+			};
+		}
 	}
 
 	// Spotify Web Playback SDK Types

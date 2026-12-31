@@ -1,25 +1,18 @@
-import type { Handle } from '@sveltejs/kit';
+import type { Handle, HandleServerError } from '@sveltejs/kit';
 
+/**
+ * Say which version answered, so a release can tell the new version from the old one
+ */
 export const handle: Handle = async ({ event, resolve }) => {
-	const startTime = Date.now();
-	const { method } = event.request;
-	const { pathname } = event.url;
+	const response = await resolve(event);
 
-	try {
-		const response = await resolve(event);
-		const _duration = Date.now() - startTime;
-		return response;
-	} catch (error: any) {
-		const duration = Date.now() - startTime;
+	const version = event.platform?.env.VERSION?.id;
+	if (version) response.headers.set('x-sonolens-version', version);
 
-		// Log errors with details
-		console.error(`[ERROR] [${method}] ${pathname} (${duration}ms)`, {
-			message: error.message,
-			stack: error.stack,
-			status: error.status || 500
-		});
+	return response;
+};
 
-		// Re-throw the error to let SvelteKit handle it
-		throw error;
-	}
+export const handleError: HandleServerError = ({ error, event, status }) => {
+	if (status === 404) return;
+	console.error(`${event.request.method} ${event.url.pathname} failed:`, error);
 };
