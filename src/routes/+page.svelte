@@ -35,5 +35,10 @@
 			<a href="/auth/login" class="neo-button w-full sm:w-auto"> Login with Spotify </a>
 			<a href="/demo" class="neo-button-secondary w-full sm:w-auto">Try Demo (No account needed)</a>
 		</div>
+
+		<p class="mt-6 text-sm sm:text-base">
+			Spotify only allows logins from people I've added. By logging in, you agree to the
+			<a href="/privacy" class="font-bold underline">privacy policy and terms</a>.
+		</p>
 	</div>
 </div>
