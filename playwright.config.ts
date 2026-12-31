@@ -1,16 +1,21 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * Playwright configuration for SonoLens E2E tests
+ * There are two sets of browser tests:
  *
- * Tests run against preview deployments in CI, or local dev server in development.
- * All external APIs (Spotify, OpenAI) are mocked for fast, deterministic execution.
+ * - e2e runs the built app on the Workers runtime, with stand-ins for Spotify and OpenAI
+ * - smoke only needs a running site. Set PLAYWRIGHT_TEST_BASE_URL to check a preview or production.
  */
-export default defineConfig({
-	testDir: './tests/e2e',
+const remoteUrl = process.env.PLAYWRIGHT_TEST_BASE_URL;
+const localUrl = 'http://127.0.0.1:4173';
+const fakeServices = 'http://127.0.0.1:4174';
 
-	// Run tests sequentially for predictable state
+export default defineConfig({
+	testDir: './tests',
+
+	// The stand-ins remember what they were asked, so tests take turns
 	fullyParallel: false,
+	workers: 1,
 
 	// Fail CI if test.only() is accidentally left in
 	forbidOnly: !!process.env.CI,
@@ -18,19 +23,12 @@ export default defineConfig({
 	// Retry failed tests in CI to handle flakiness
 	retries: process.env.CI ? 2 : 0,
 
-	// Single worker for deterministic testing
-	workers: 1,
-
 	// Reporter configuration
-	reporter: process.env.CI
-		? [['github'], ['html']] // Use both in CI
-		: 'html', // Interactive HTML report in development
+	reporter: process.env.CI ? [['github'], ['list'], ['html', { open: 'never' }]] : 'list',
 
 	use: {
-		// Base URL: Use env var if set (e.g. Vercel Preview), otherwise localhost
-		baseURL:
-			process.env.PLAYWRIGHT_TEST_BASE_URL ||
-			(process.env.CI ? 'http://localhost:4173' : 'http://localhost:5173'),
+		...devices['Desktop Chrome'],
+		baseURL: remoteUrl || localUrl,
 
 		// Trace on first retry for debugging
 		trace: 'on-first-retry',
@@ -44,28 +42,29 @@ export default defineConfig({
 		navigationTimeout: 30000
 	},
 
-	// Test configuration
 	projects: [
-		{
-			name: 'chromium',
-			use: { ...devices['Desktop Chrome'] }
-		}
+		{ name: 'e2e', testMatch: 'e2e/**/*.spec.ts' },
+		{ name: 'smoke', testMatch: 'smoke/**/*.spec.ts' }
 	],
 
-	// Start server only if we're not testing a remote URL
-	webServer: process.env.PLAYWRIGHT_TEST_BASE_URL
+	webServer: remoteUrl
 		? undefined
-		: process.env.CI
-			? {
-					command: 'npm run preview',
-					url: 'http://localhost:4173',
-					reuseExistingServer: false,
+		: [
+				{
+					command: 'node tests/e2e/fake-services.ts',
+					url: `${fakeServices}/test/requests`
+				},
+				{
+					// CI tests the build it's about to release. Everywhere else, build first.
+					command: [
+						process.env.CI ? '' : 'npm run build &&',
+						'npm run preview -- --env-file tests/e2e/worker.env',
+						`--var SPOTIFY_ACCOUNTS_URL:${fakeServices}`,
+						`--var SPOTIFY_API_URL:${fakeServices}/v1`,
+						`--var OPENAI_BASE_URL:${fakeServices}/openai`
+					].join(' '),
+					url: localUrl,
 					timeout: 120000
 				}
-			: {
-					command: 'npm run dev',
-					url: 'http://localhost:5173',
-					reuseExistingServer: true,
-					timeout: 120000
-				}
+			]
 });
