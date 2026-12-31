@@ -1,0 +1,24 @@
+name: Download the build
+description: Get the build this run made, check its signature and unpack it
+
+inputs:
+  github-token:
+    description: Used to look up the signature
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: build
+
+    - run: |
+        gh attestation verify sonolens.tar.gz \
+          --repo "$GITHUB_REPOSITORY" \
+          --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
+          --source-digest "$GITHUB_SHA"
+        tar -xzf sonolens.tar.gz
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
