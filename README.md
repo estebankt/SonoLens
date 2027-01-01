@@ -4,7 +4,7 @@
 
 Turns the mood of a photo into a Spotify playlist. An OpenAI vision model reads the photo and suggests songs, and SonoLens finds them on Spotify.
 
-**Live:** https://sono-lens.vercel.app/
+**Live:** https://sonolens.estebankt.workers.dev/
 
 ---
 
