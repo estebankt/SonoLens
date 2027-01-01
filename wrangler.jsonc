@@ -1,0 +1,25 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "sonolens",
+	"main": ".svelte-kit/cloudflare/_worker.js",
+	"assets": {
+		"binding": "ASSETS",
+		"directory": ".svelte-kit/cloudflare"
+	},
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_als"],
+	"workers_dev": true,
+	"preview_urls": true, // Without this, pull request previews get no address
+	"observability": { "enabled": true },
+
+	// Lets the app report which version answered a request
+	"version_metadata": { "binding": "VERSION" },
+
+	// A release stops with a clear message if one of these isn't set
+	"secrets": { "required": ["SPOTIFY_CLIENT_ID", "OPENAI_API_KEY", "SESSION_SECRET"] },
+
+	// Pull request previews get none of the secrets above, so they can't spend money on OpenAI
+	"previews": {
+		"version_metadata": { "binding": "VERSION" }
+	}
+}

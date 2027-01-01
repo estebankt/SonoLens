@@ -1,285 +1,174 @@
 name: CI/CD Pipeline
 
 on:
-  # Run CI checks on all branches
-  push:
-    branches: ['**']
-
-  # Run CI + deploy on pull requests targeting main
   pull_request:
     branches: [main]
-
-  # Manual redeployment
+  push:
+    branches: [main]
+  # Releases main again
   workflow_dispatch:
-    inputs:
-      environment:
-        description: 'Choose environment to deploy'
-        required: true
-        type: choice
-        options:
-          - preview
-          - production
 
-# Prevent parallel deploys from clashing
+# A new push to a pull request replaces the run before it. A release always gets to finish.
 concurrency:
-  group: vercel-deployment-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 env:
-  NODE_VERSION: '20.x'
+  WRANGLER_SEND_METRICS: false
+  WRANGLER_HIDE_BANNER: true
 
 jobs:
-  ###########################################
-  # Lint
-  ###########################################
   lint:
     name: Lint Code
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: npm run lint
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Cache node_modules
-        uses: actions/cache@v4
-        id: cache-node-modules
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node-
-
-      - name: Install dependencies
-        if: steps.cache-node-modules.outputs.cache-hit != 'true'
-        run: npm ci
-
-      - run: npx prettier --check .
-      - run: npx eslint .
-
-  ###########################################
-  # Tests
-  ###########################################
   test:
     name: Run Tests
     runs-on: ubuntu-latest
-    env:
-      # Test environment variables for CI runs
-      SPOTIFY_CLIENT_ID: test_client_id
-      OPENAI_API_KEY: test_openai_key
-      OPENAI_MODEL: gpt-4o-mini
-      SPOTIFY_REDIRECT_URI: http://127.0.0.1:5173/auth/callback
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Cache node_modules
-        uses: actions/cache@v4
-        id: cache-node-modules
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node-
-
-      - name: Install dependencies
-        if: steps.cache-node-modules.outputs.cache-hit != 'true'
-        run: npm ci
-
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
       - run: npm test
 
-  ###########################################
-  # Build
-  ###########################################
+  # Builds once. The preview, the browser tests and the release all use this same signed build.
   build:
     name: Type Check & Build
     runs-on: ubuntu-latest
     needs: [lint, test]
-    env:
-      # Build environment variables for CI verification
-      SPOTIFY_CLIENT_ID: test_client_id
-      OPENAI_API_KEY: test_openai_key
-      OPENAI_MODEL: gpt-4o-mini
-      SPOTIFY_REDIRECT_URI: http://127.0.0.1:5173/auth/callback
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Cache node_modules
-        uses: actions/cache@v4
-        id: cache-node-modules
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node-
-
-      - name: Install dependencies
-        if: steps.cache-node-modules.outputs.cache-hit != 'true'
-        run: npm ci
-
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
       - run: npm run check
       - run: npm run build
+      - run: tar -czf sonolens.tar.gz .svelte-kit/cloudflare
 
-  ###########################################
-  # Deploy to Preview
-  ###########################################
+      - name: Sign the build
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: sonolens.tar.gz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build
+          path: sonolens.tar.gz
+
   deploy-preview:
     name: Deploy to Preview
     runs-on: ubuntu-latest
     needs: build
-    if: github.event_name == 'pull_request' ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'preview')
+    if: github.event_name == 'pull_request'
     environment:
       name: preview
-      url: ${{ steps.deploy.outputs.preview-url }}
+      url: ${{ steps.deploy.outputs.url }}
     permissions:
+      contents: read
+      attestations: read
       pull-requests: write
-    outputs:
-      preview-url: ${{ steps.deploy.outputs.preview-url }}
-
+    env:
+      PULL_REQUEST: ${{ github.event.pull_request.number }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/download-build
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+          github-token: ${{ github.token }}
 
-      - name: Cache node_modules
-        uses: actions/cache@v4
-        id: cache-node-modules
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node-
-
-      - name: Install dependencies
-        if: steps.cache-node-modules.outputs.cache-hit != 'true'
-        run: npm ci
-
-      - name: Deploy to Vercel Preview
+      # Previews don't get the real secrets. The demo works without them, and nobody can log in.
+      - name: Deploy to Cloudflare
         id: deploy
         run: |
-          npx vercel pull --yes --environment=preview --token=${{ secrets.VERCEL_TOKEN }}
-          npx vercel build --token=${{ secrets.VERCEL_TOKEN }}
-          DEPLOY_URL=$(npx vercel deploy --prebuilt --token=${{ secrets.VERCEL_TOKEN }})
-          echo "preview-url=$DEPLOY_URL" >> $GITHUB_OUTPUT
+          echo "SESSION_SECRET=$(openssl rand -base64 32)" > preview.env
+          npx wrangler preview --name "pr-$PULL_REQUEST" --secrets-file preview.env --json > preview.json
+
+          # The first address always shows the newest build. The second only ever shows this one.
+          url=$(jq -er '.preview.urls[0]' preview.json)
+          build_url=$(jq -er '.deployment.urls[0] // .preview.urls[0]' preview.json)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "build-url=$build_url" >> "$GITHUB_OUTPUT"
         env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Comment PR with preview link
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: `🚀 **Preview Deployment:** ${{ steps.deploy.outputs.preview-url }}`
-            })
+      - run: npx playwright install --with-deps chromium
 
-  ###########################################
-  # E2E Tests (Playwright)
-  ###########################################
+      - name: Smoke test the preview
+        run: |
+          # A new address can take a few seconds to work
+          curl --fail --silent --show-error --output /dev/null \
+            --retry 30 --retry-delay 2 --retry-all-errors "$PLAYWRIGHT_TEST_BASE_URL"
+          npm run test:smoke
+        env:
+          PLAYWRIGHT_TEST_BASE_URL: ${{ steps.deploy.outputs.build-url }}
+          SMOKE_PREVIEW: true
+
+      - name: Link the preview in the pull request
+        run: |
+          gh pr comment "$PULL_REQUEST" --edit-last --create-if-none \
+            --body "Preview: $URL (built from ${COMMIT::7})"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+          URL: ${{ steps.deploy.outputs.url }}
+
   e2e-tests:
     name: E2E Tests (Playwright)
     runs-on: ubuntu-latest
-    needs: deploy-preview
-    if: github.event_name == 'pull_request'
-
+    needs: build
+    permissions:
+      contents: read
+      attestations: read
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/download-build
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+          github-token: ${{ github.token }}
 
-      - name: Cache node_modules
-        uses: actions/cache@v4
-        id: cache-node-modules
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node-
-
-      - name: Install dependencies
-        if: steps.cache-node-modules.outputs.cache-hit != 'true'
-        run: npm ci
-
-      - name: Install Playwright Browsers
-        run: npx playwright install --with-deps chromium
-
-      - name: Run Playwright Tests
-        env:
-          PLAYWRIGHT_TEST_BASE_URL: ${{ needs.deploy-preview.outputs.preview-url }}
-        run: npx playwright test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
 
       - name: Upload Playwright Report
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: failure()
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
 
-  ###########################################
-  # Deploy to Production
-  ###########################################
   deploy-production:
     name: Deploy to Production
     runs-on: ubuntu-latest
-    needs: build
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production')
+    needs: [build, e2e-tests]
+    if: github.ref == 'refs/heads/main'
     environment:
       name: production
-      url: https://sono-lens.vercel.app
-      # Optional manual approval for production
-      # reviewers:
-      #   - mario-guillen
-
+      url: ${{ vars.SITE_URL }}
+    permissions:
+      contents: read
+      attestations: read
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/download-build
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
+          github-token: ${{ github.token }}
 
-      - name: Cache node_modules
-        uses: actions/cache@v4
-        id: cache-node-modules
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node-
+      - run: npx playwright install --with-deps chromium
 
-      - name: Install dependencies
-        if: steps.cache-node-modules.outputs.cache-hit != 'true'
-        run: npm ci
-
-      - name: Deploy to Vercel Production
-        run: |
-          npx vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
-          npx vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
-          npx vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }}
+      - name: Release in steps
+        run: node scripts/release.ts
         env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

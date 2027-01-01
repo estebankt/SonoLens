@@ -197,19 +197,6 @@ export const MOCK_USER_PROFILE = {
 };
 
 /**
- * Mock saved playlist response
- */
-export const MOCK_SAVED_PLAYLIST = {
-	id: 'test-playlist-id-' + Date.now(),
-	name: 'Serene Reflections',
-	external_urls: {
-		spotify: 'https://open.spotify.com/playlist/test-playlist-id'
-	},
-	uri: 'spotify:playlist:test-playlist-id',
-	snapshot_id: 'test-snapshot-id'
-};
-
-/**
  * Mock top artists response
  */
 export const MOCK_TOP_ARTISTS = {

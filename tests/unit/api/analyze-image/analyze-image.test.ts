@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { POST } from '../../../../src/routes/api/analyze-image/+server';
 import {
 	createMockRequestEvent,
-	createMockCookies,
 	createMockRequestWithBody
 } from '../../../../tests/unit/helpers/sveltekit-mocks';
 import { mockMoodAnalysis } from '../../../../tests/unit/helpers/fixtures';
@@ -14,13 +13,22 @@ vi.mock('$lib/server/ai', () => ({
 
 import { analyzeImage } from '$lib/server/ai';
 
+vi.mock('$lib/server/session', () => ({
+	getAccessToken: vi.fn()
+}));
+
+import { getAccessToken } from '$lib/server/session';
+
 describe('API: /api/analyze-image', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		vi.mocked(getAccessToken).mockResolvedValue('mock-access-token');
 	});
 
 	describe('POST', () => {
 		it('should return 401 when user is not authenticated', async () => {
+			vi.mocked(getAccessToken).mockResolvedValue(null);
+
 			const mockRequest = createMockRequestWithBody(
 				'http://localhost:5173/api/analyze-image',
 				'POST',
@@ -31,8 +39,7 @@ describe('API: /api/analyze-image', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({}) // No tokens
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -53,8 +60,7 @@ describe('API: /api/analyze-image', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -75,8 +81,7 @@ describe('API: /api/analyze-image', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -98,8 +103,7 @@ describe('API: /api/analyze-image', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -123,8 +127,7 @@ describe('API: /api/analyze-image', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -147,8 +150,7 @@ describe('API: /api/analyze-image', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -169,8 +171,7 @@ describe('API: /api/analyze-image', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -191,8 +192,7 @@ describe('API: /api/analyze-image', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -217,8 +217,7 @@ describe('API: /api/analyze-image', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -242,8 +241,7 @@ describe('API: /api/analyze-image', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);

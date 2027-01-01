@@ -5,32 +5,12 @@ import {
 	MOCK_TOP_TRACKS,
 	MOCK_RECENTLY_PLAYED
 } from './fixtures/mock-data';
-import { authenticateUser } from './fixtures/auth';
+import { logIn, resetServices } from './fixtures/services';
 
 test.describe('Dashboard', () => {
-	test.beforeEach(async ({ context, page }) => {
-		// Authenticate using cookies
-		await authenticateUser(context);
-
-		// Mock Dashboard API calls
-		await page.route('**/api/me', async (route) => {
-			await route.fulfill({ status: 200, body: JSON.stringify(MOCK_USER_PROFILE) });
-		});
-
-		await page.route('**/me/top/artists*', async (route) => {
-			await route.fulfill({ status: 200, body: JSON.stringify(MOCK_TOP_ARTISTS) });
-		});
-
-		await page.route('**/me/top/tracks*', async (route) => {
-			await route.fulfill({ status: 200, body: JSON.stringify(MOCK_TOP_TRACKS) });
-		});
-
-		await page.route('**/me/player/recently-played*', async (route) => {
-			await route.fulfill({ status: 200, body: JSON.stringify(MOCK_RECENTLY_PLAYED) });
-		});
-
-		// Go to dashboard
-		await page.goto('/dashboard');
+	test.beforeEach(async ({ page, request }) => {
+		await resetServices(request);
+		await logIn(page);
 	});
 
 	test('should display user profile information', async ({ page }) => {
@@ -82,15 +62,5 @@ test.describe('Dashboard', () => {
 		// Check first recent track
 		const firstRecent = MOCK_RECENTLY_PLAYED.items[0].track;
 		await expect(section.getByText(firstRecent.name)).toBeVisible();
-	});
-
-	test('should handle logout', async ({ page }) => {
-		// Find and click logout button
-		const logoutButton = page.getByRole('button', { name: 'Logout' });
-		await expect(logoutButton).toBeVisible();
-
-		// Note: Actual logout functionality might require mocking the logout endpoint
-		// or observing the redirect. Since this is an action that triggers a POST,
-		// we verify the button exists and is in the right place.
 	});
 });

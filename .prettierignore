@@ -1,6 +1,6 @@
 .svelte-kit/
 build/
-.vercel/
+.wrangler/
 node_modules/
 *.md
 package-lock.json

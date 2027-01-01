@@ -534,7 +534,6 @@ describe('Spotify API Client', () => {
 
 	describe('Playlist Management', () => {
 		const mockAccessToken = 'mock-access-token';
-		const mockUserId = 'user-123';
 		const mockPlaylistId = 'playlist-123';
 
 		describe('createPlaylist', () => {
@@ -544,10 +543,10 @@ describe('Spotify API Client', () => {
 					json: async () => mockPlaylist
 				});
 
-				const result = await createPlaylist(mockAccessToken, mockUserId, 'My Playlist');
+				const result = await createPlaylist(mockAccessToken, 'My Playlist');
 
 				expect(fetchMock).toHaveBeenCalledWith(
-					`https://api.spotify.com/v1/users/${mockUserId}/playlists`,
+					'https://api.spotify.com/v1/me/playlists',
 					expect.objectContaining({
 						method: 'POST',
 						body: expect.stringContaining('"public":false')
@@ -562,7 +561,7 @@ describe('Spotify API Client', () => {
 					json: async () => mockPlaylist
 				});
 
-				await createPlaylist(mockAccessToken, mockUserId, 'My Playlist', {
+				await createPlaylist(mockAccessToken, 'My Playlist', {
 					description: 'Desc',
 					public: true
 				});
@@ -588,7 +587,7 @@ describe('Spotify API Client', () => {
 					text: async () => 'Error'
 				});
 
-				await expect(createPlaylist(mockAccessToken, mockUserId, 'Fail')).rejects.toThrow(
+				await expect(createPlaylist(mockAccessToken, 'Fail')).rejects.toThrow(
 					'Failed to create playlist'
 				);
 			});
@@ -605,7 +604,7 @@ describe('Spotify API Client', () => {
 				const result = await addTracksToPlaylist(mockAccessToken, mockPlaylistId, uris);
 
 				expect(fetchMock).toHaveBeenCalledWith(
-					`https://api.spotify.com/v1/playlists/${mockPlaylistId}/tracks`,
+					`https://api.spotify.com/v1/playlists/${mockPlaylistId}/items`,
 					expect.objectContaining({
 						method: 'POST',
 						body: JSON.stringify({ uris })

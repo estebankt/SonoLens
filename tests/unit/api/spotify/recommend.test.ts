@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { POST } from '../../../../src/routes/api/spotify/recommend/+server';
 import {
 	createMockRequestEvent,
-	createMockCookies,
 	createMockRequestWithBody
 } from '../../../../tests/unit/helpers/sveltekit-mocks';
 import { mockMoodAnalysis, mockSpotifyTrack } from '../../../../tests/unit/helpers/fixtures';
@@ -14,16 +13,25 @@ vi.mock('$lib/spotify', () => ({
 
 import { processBatches } from '$lib/spotify';
 
+vi.mock('$lib/server/session', () => ({
+	getAccessToken: vi.fn()
+}));
+
+import { getAccessToken } from '$lib/server/session';
+
 describe('API: /api/spotify/recommend', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		// Suppress console logs during tests
 		vi.spyOn(console, 'log').mockImplementation(() => {});
 		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.mocked(getAccessToken).mockResolvedValue('mock-access-token');
 	});
 
 	describe('POST', () => {
 		it('should return 401 when user is not authenticated', async () => {
+			vi.mocked(getAccessToken).mockResolvedValue(null);
+
 			const mockRequest = createMockRequestWithBody(
 				'http://localhost:5173/api/spotify/recommend',
 				'POST',
@@ -33,8 +41,7 @@ describe('API: /api/spotify/recommend', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({}) // No tokens
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -53,8 +60,7 @@ describe('API: /api/spotify/recommend', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -74,8 +80,7 @@ describe('API: /api/spotify/recommend', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -97,8 +102,7 @@ describe('API: /api/spotify/recommend', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -122,8 +126,7 @@ describe('API: /api/spotify/recommend', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -146,8 +149,7 @@ describe('API: /api/spotify/recommend', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -168,8 +170,7 @@ describe('API: /api/spotify/recommend', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -196,8 +197,7 @@ describe('API: /api/spotify/recommend', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			await POST(mockEvent as any);

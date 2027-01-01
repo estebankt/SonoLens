@@ -2,25 +2,24 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { POST } from '../../../../src/routes/api/spotify/create-playlist/+server';
 import {
 	createMockRequestEvent,
-	createMockCookies,
 	createMockRequestWithBody
 } from '../../../../tests/unit/helpers/sveltekit-mocks';
-import { mockUserProfile, mockPlaylist } from '../../../../tests/unit/helpers/fixtures';
+import { mockPlaylist } from '../../../../tests/unit/helpers/fixtures';
 
 // Mock Spotify functions
 vi.mock('$lib/spotify', () => ({
-	getUserProfile: vi.fn(),
 	createPlaylist: vi.fn(),
 	addTracksToPlaylist: vi.fn(),
 	uploadPlaylistCover: vi.fn()
 }));
 
-import {
-	getUserProfile,
-	createPlaylist,
-	addTracksToPlaylist,
-	uploadPlaylistCover
-} from '$lib/spotify';
+import { createPlaylist, addTracksToPlaylist, uploadPlaylistCover } from '$lib/spotify';
+
+vi.mock('$lib/server/session', () => ({
+	getAccessToken: vi.fn()
+}));
+
+import { getAccessToken } from '$lib/server/session';
 
 describe('API: /api/spotify/create-playlist', () => {
 	beforeEach(() => {
@@ -28,10 +27,13 @@ describe('API: /api/spotify/create-playlist', () => {
 		// Suppress console logs during tests
 		vi.spyOn(console, 'log').mockImplementation(() => {});
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		vi.mocked(getAccessToken).mockResolvedValue('mock-access-token');
 	});
 
 	describe('POST', () => {
 		it('should return 401 when user is not authenticated', async () => {
+			vi.mocked(getAccessToken).mockResolvedValue(null);
+
 			const mockRequest = createMockRequestWithBody(
 				'http://localhost:5173/api/spotify/create-playlist',
 				'POST',
@@ -42,8 +44,7 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({}) // No tokens
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -64,8 +65,7 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -86,8 +86,7 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -108,8 +107,7 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -128,8 +126,7 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -138,7 +135,6 @@ describe('API: /api/spotify/create-playlist', () => {
 		});
 
 		it('should successfully create playlist with minimum required fields', async () => {
-			vi.mocked(getUserProfile).mockResolvedValue(mockUserProfile);
 			vi.mocked(createPlaylist).mockResolvedValue(mockPlaylist);
 			vi.mocked(addTracksToPlaylist).mockResolvedValue({ snapshot_id: 'mock-snapshot-id' });
 
@@ -152,17 +148,14 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-access-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
 			const data = await response.json();
 
-			expect(getUserProfile).toHaveBeenCalledWith('mock-access-token');
 			expect(createPlaylist).toHaveBeenCalledWith(
 				'mock-access-token',
-				mockUserProfile.id,
 				'Test Playlist',
 				expect.objectContaining({
 					description: expect.stringContaining('Created with SonoLens'),
@@ -180,7 +173,6 @@ describe('API: /api/spotify/create-playlist', () => {
 		});
 
 		it('should use custom description when provided', async () => {
-			vi.mocked(getUserProfile).mockResolvedValue(mockUserProfile);
 			vi.mocked(createPlaylist).mockResolvedValue(mockPlaylist);
 			vi.mocked(addTracksToPlaylist).mockResolvedValue({ snapshot_id: 'mock-snapshot-id' });
 
@@ -195,15 +187,13 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			await POST(mockEvent as any);
 
 			expect(createPlaylist).toHaveBeenCalledWith(
-				'mock-token',
-				mockUserProfile.id,
+				'mock-access-token',
 				'Custom Playlist',
 				expect.objectContaining({
 					description: 'My custom description'
@@ -212,7 +202,6 @@ describe('API: /api/spotify/create-playlist', () => {
 		});
 
 		it('should respect is_public flag when false', async () => {
-			vi.mocked(getUserProfile).mockResolvedValue(mockUserProfile);
 			vi.mocked(createPlaylist).mockResolvedValue(mockPlaylist);
 			vi.mocked(addTracksToPlaylist).mockResolvedValue({ snapshot_id: 'mock-snapshot-id' });
 
@@ -227,15 +216,13 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			await POST(mockEvent as any);
 
 			expect(createPlaylist).toHaveBeenCalledWith(
-				'mock-token',
-				mockUserProfile.id,
+				'mock-access-token',
 				'Private Playlist',
 				expect.objectContaining({
 					public: false
@@ -244,7 +231,6 @@ describe('API: /api/spotify/create-playlist', () => {
 		});
 
 		it('should upload cover image when provided', async () => {
-			vi.mocked(getUserProfile).mockResolvedValue(mockUserProfile);
 			vi.mocked(createPlaylist).mockResolvedValue(mockPlaylist);
 			vi.mocked(addTracksToPlaylist).mockResolvedValue({ snapshot_id: 'mock-snapshot-id' });
 			vi.mocked(uploadPlaylistCover).mockResolvedValue(undefined);
@@ -260,21 +246,19 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			await POST(mockEvent as any);
 
 			expect(uploadPlaylistCover).toHaveBeenCalledWith(
-				'mock-token',
+				'mock-access-token',
 				mockPlaylist.id,
 				'base64-encoded-image-data'
 			);
 		});
 
 		it('should succeed even if cover upload fails', async () => {
-			vi.mocked(getUserProfile).mockResolvedValue(mockUserProfile);
 			vi.mocked(createPlaylist).mockResolvedValue(mockPlaylist);
 			vi.mocked(addTracksToPlaylist).mockResolvedValue({ snapshot_id: 'mock-snapshot-id' });
 			vi.mocked(uploadPlaylistCover).mockRejectedValue(new Error('Image upload failed'));
@@ -290,8 +274,7 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -303,7 +286,6 @@ describe('API: /api/spotify/create-playlist', () => {
 		});
 
 		it('should not call uploadPlaylistCover when no cover_image provided', async () => {
-			vi.mocked(getUserProfile).mockResolvedValue(mockUserProfile);
 			vi.mocked(createPlaylist).mockResolvedValue(mockPlaylist);
 			vi.mocked(addTracksToPlaylist).mockResolvedValue({ snapshot_id: 'mock-snapshot-id' });
 
@@ -317,8 +299,7 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			await POST(mockEvent as any);
@@ -326,33 +307,7 @@ describe('API: /api/spotify/create-playlist', () => {
 			expect(uploadPlaylistCover).not.toHaveBeenCalled();
 		});
 
-		it('should return 500 when getUserProfile fails', async () => {
-			vi.mocked(getUserProfile).mockRejectedValue(new Error('Failed to get user profile'));
-
-			const mockRequest = createMockRequestWithBody(
-				'http://localhost:5173/api/spotify/create-playlist',
-				'POST',
-				{
-					title: 'Test',
-					track_uris: ['spotify:track:123']
-				}
-			);
-
-			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
-			});
-
-			const response = await POST(mockEvent as any);
-			const data = await response.json();
-
-			expect(response.status).toBe(500);
-			expect(data.success).toBe(false);
-			expect(data.error).toContain('Failed to get user profile');
-		});
-
 		it('should return 500 when createPlaylist fails', async () => {
-			vi.mocked(getUserProfile).mockResolvedValue(mockUserProfile);
 			vi.mocked(createPlaylist).mockRejectedValue(new Error('Playlist creation failed'));
 
 			const mockRequest = createMockRequestWithBody(
@@ -365,8 +320,7 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -377,7 +331,6 @@ describe('API: /api/spotify/create-playlist', () => {
 		});
 
 		it('should return 500 when addTracksToPlaylist fails', async () => {
-			vi.mocked(getUserProfile).mockResolvedValue(mockUserProfile);
 			vi.mocked(createPlaylist).mockResolvedValue(mockPlaylist);
 			vi.mocked(addTracksToPlaylist).mockRejectedValue(new Error('Failed to add tracks'));
 
@@ -391,8 +344,7 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);
@@ -403,7 +355,6 @@ describe('API: /api/spotify/create-playlist', () => {
 		});
 
 		it('should return playlist details in response', async () => {
-			vi.mocked(getUserProfile).mockResolvedValue(mockUserProfile);
 			vi.mocked(createPlaylist).mockResolvedValue(mockPlaylist);
 			vi.mocked(addTracksToPlaylist).mockResolvedValue({ snapshot_id: 'mock-snapshot-id' });
 
@@ -417,8 +368,7 @@ describe('API: /api/spotify/create-playlist', () => {
 			);
 
 			const mockEvent = createMockRequestEvent({
-				request: mockRequest,
-				cookies: createMockCookies({ access: 'mock-token' })
+				request: mockRequest
 			});
 
 			const response = await POST(mockEvent as any);

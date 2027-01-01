@@ -12,7 +12,7 @@ export default [
 		ignores: [
 			'.svelte-kit/**',
 			'build/**',
-			'.vercel/**',
+			'.wrangler/**',
 			'node_modules/**',
 			'vite.config.ts.timestamp-*',
 			'playwright-report/**',

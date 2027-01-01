@@ -1,10 +1,13 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { analyzeImage } from '$lib/server/ai';
+import { getAccessToken } from '$lib/server/session';
 import type { AnalyzeImageRequest, AnalyzeImageResponse } from '$lib/types/phase2';
 import { DEMO_MOOD_ANALYSIS } from '$lib/demo-data';
 
-export const POST: RequestHandler = async ({ request, cookies }) => {
+export const POST: RequestHandler = async (event) => {
+	const { request, cookies } = event;
+
 	try {
 		// Demo mode: return mock analysis
 		const isDemoMode = cookies.get('demo_mode') === 'true';
@@ -17,9 +20,8 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			} satisfies AnalyzeImageResponse);
 		}
 
-		// Check if user is authenticated
-		const accessToken = cookies.get('spotify_access_token');
-		if (!accessToken) {
+		// Every call past this point costs money, so it needs a real login
+		if (!(await getAccessToken(event))) {
 			return json(
 				{
 					success: false,

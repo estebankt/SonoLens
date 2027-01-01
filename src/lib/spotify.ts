@@ -2,9 +2,27 @@
  * Spotify API helper functions for OAuth and user data
  */
 
-const SPOTIFY_AUTH_URL = 'https://accounts.spotify.com/authorize';
-const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
-const SPOTIFY_API_BASE_URL = 'https://api.spotify.com/v1';
+import { env } from '$env/dynamic/private';
+
+// Both addresses can be overridden so the browser tests can run against a stand-in for Spotify
+const SPOTIFY_ACCOUNTS_URL = env.SPOTIFY_ACCOUNTS_URL || 'https://accounts.spotify.com';
+export const SPOTIFY_API_BASE_URL = env.SPOTIFY_API_URL || 'https://api.spotify.com/v1';
+
+const SPOTIFY_AUTH_URL = `${SPOTIFY_ACCOUNTS_URL}/authorize`;
+const SPOTIFY_TOKEN_URL = `${SPOTIFY_ACCOUNTS_URL}/api/token`;
+
+/**
+ * A request that Spotify answered with an error status
+ */
+export class SpotifyError extends Error {
+	constructor(
+		message: string,
+		readonly status: number
+	) {
+		super(message);
+		this.name = 'SpotifyError';
+	}
+}
 
 /**
  * Generate a random string for PKCE code_verifier
@@ -98,11 +116,12 @@ export async function getTokensFromSpotify(
 
 /**
  * Refresh access token using refresh token
+ * When the response includes a new refresh token, the old one stops working
  */
 export async function refreshToken(
 	refreshToken: string,
 	clientId: string
-): Promise<{ access_token: string; expires_in: number }> {
+): Promise<{ access_token: string; expires_in: number; refresh_token?: string }> {
 	const response = await fetch(SPOTIFY_TOKEN_URL, {
 		method: 'POST',
 		headers: {
@@ -139,7 +158,7 @@ export async function getUserProfile(accessToken: string): Promise<{
 	});
 
 	if (!response.ok) {
-		throw new Error(`Failed to get user profile: ${response.statusText}`);
+		throw new SpotifyError(`Failed to get user profile (${response.status})`, response.status);
 	}
 
 	return response.json();
@@ -174,7 +193,7 @@ export async function getTopArtists(
 	});
 
 	if (!response.ok) {
-		throw new Error(`Failed to get top artists: ${response.statusText}`);
+		throw new SpotifyError(`Failed to get top artists (${response.status})`, response.status);
 	}
 
 	return response.json();
@@ -214,7 +233,7 @@ export async function getTopTracks(
 	});
 
 	if (!response.ok) {
-		throw new Error(`Failed to get top tracks: ${response.statusText}`);
+		throw new SpotifyError(`Failed to get top tracks (${response.status})`, response.status);
 	}
 
 	return response.json();
@@ -257,7 +276,10 @@ export async function getRecentlyPlayed(
 	);
 
 	if (!response.ok) {
-		throw new Error(`Failed to get recently played tracks: ${response.statusText}`);
+		throw new SpotifyError(
+			`Failed to get recently played tracks (${response.status})`,
+			response.status
+		);
 	}
 
 	return response.json();
@@ -684,7 +706,6 @@ export async function getAvailableGenreSeeds(accessToken: string): Promise<{ gen
  */
 export async function createPlaylist(
 	accessToken: string,
-	userId: string,
 	name: string,
 	options?: {
 		description?: string;
@@ -697,7 +718,7 @@ export async function createPlaylist(
 	uri: string;
 	snapshot_id: string;
 }> {
-	const response = await fetch(`${SPOTIFY_API_BASE_URL}/users/${userId}/playlists`, {
+	const response = await fetch(`${SPOTIFY_API_BASE_URL}/me/playlists`, {
 		method: 'POST',
 		headers: {
 			Authorization: `Bearer ${accessToken}`,
@@ -731,7 +752,7 @@ export async function addTracksToPlaylist(
 	playlistId: string,
 	trackUris: string[]
 ): Promise<{ snapshot_id: string }> {
-	const response = await fetch(`${SPOTIFY_API_BASE_URL}/playlists/${playlistId}/tracks`, {
+	const response = await fetch(`${SPOTIFY_API_BASE_URL}/playlists/${playlistId}/items`, {
 		method: 'POST',
 		headers: {
 			Authorization: `Bearer ${accessToken}`,

@@ -25,8 +25,9 @@ class MockImage {
 global.URL.createObjectURL = vi.fn(() => 'blob:mock-url');
 global.URL.revokeObjectURL = vi.fn();
 
-// Mock Canvas API for image compression and manipulation
-HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+// Mock Canvas API for image compression and manipulation. Server tests run without a browser's globals.
+const canvas = (globalThis.HTMLCanvasElement?.prototype ?? {}) as HTMLCanvasElement;
+canvas.getContext = vi.fn(() => ({
 	drawImage: vi.fn(),
 	clearRect: vi.fn(),
 	fillRect: vi.fn(),
@@ -46,12 +47,12 @@ HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
 	setTransform: vi.fn()
 })) as any;
 
-HTMLCanvasElement.prototype.toDataURL = vi.fn(
+canvas.toDataURL = vi.fn(
 	() =>
 		'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCwAA8A/9k='
 );
 
-HTMLCanvasElement.prototype.toBlob = vi.fn((callback) => {
+canvas.toBlob = vi.fn((callback) => {
 	// Simulate async blob creation
 	setTimeout(() => {
 		callback(new Blob(['mock-blob-data'], { type: 'image/jpeg' }));

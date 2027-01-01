@@ -6,21 +6,18 @@ import type { RequestEvent, Cookies } from '@sveltejs/kit';
 import { vi } from 'vitest';
 
 /**
- * Create mock cookies object for testing
- * @param tokens - Optional tokens to return from cookies.get()
+ * Create a cookie jar for testing
+ * @param values - Cookies the visitor already has
  */
-export function createMockCookies(tokens?: { access?: string; refresh?: string }): Cookies {
-	const getCookieMap: Record<string, string | undefined> = {
-		spotify_access_token: tokens?.access,
-		spotify_refresh_token: tokens?.refresh
-	};
+export function createMockCookies(values: Record<string, string> = {}): Cookies {
+	const jar = new Map(Object.entries(values));
 
 	return {
-		get: vi.fn((name: string) => getCookieMap[name] || null),
-		set: vi.fn(),
-		delete: vi.fn(),
+		get: vi.fn((name: string) => jar.get(name)),
+		set: vi.fn((name: string, value: string) => void jar.set(name, value)),
+		delete: vi.fn((name: string) => void jar.delete(name)),
 		serialize: vi.fn(),
-		getAll: vi.fn(() => [])
+		getAll: vi.fn(() => [...jar].map(([name, value]) => ({ name, value })))
 	} as unknown as Cookies;
 }
 
@@ -37,7 +34,7 @@ export function createMockRequestEvent(overrides: Partial<RequestEvent> = {}): R
 
 	return {
 		request: overrides.request || defaultRequest,
-		cookies: overrides.cookies || createMockCookies({ access: 'mock-access-token' }),
+		cookies: overrides.cookies || createMockCookies(),
 		params: overrides.params || {},
 		url: overrides.url || new URL('http://localhost:5173/api/test'),
 		locals: overrides.locals || {},

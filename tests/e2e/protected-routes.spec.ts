@@ -1,47 +1,33 @@
 import { test, expect } from '@playwright/test';
+import { requestsTo, resetServices } from './fixtures/services';
 
 test.describe('Protected Routes', () => {
-	test('should redirect unauthenticated user from /create to home', async ({ page }) => {
-		// Attempt to access protected route without auth
-		await page.goto('/create');
+	for (const path of ['/create', '/dashboard']) {
+		test(`should redirect unauthenticated user from ${path} to home`, async ({ page }) => {
+			await page.goto(path);
 
-		// Should redirect to home page
-		await expect(page).toHaveURL('/');
+			await expect(page).toHaveURL('/');
+			await expect(page.getByRole('heading', { name: 'SonoLens' })).toBeVisible();
+			await expect(page.getByRole('link', { name: 'Login with Spotify' })).toBeVisible();
+		});
+	}
 
-		// Should verify we are on home page (e.g. check for "SonoLens" title or login button)
-		await expect(page.getByRole('heading', { name: 'SonoLens' })).toBeVisible();
-		await expect(page.getByRole('link', { name: 'Login with Spotify' })).toBeVisible();
-	});
-
-	test('should redirect unauthenticated user from /dashboard to home', async ({ page }) => {
-		// Attempt to access protected route without auth
-		await page.goto('/dashboard');
-
-		// Should redirect to home page
-		await expect(page).toHaveURL('/');
-
-		// Should verify we are on home page
-		await expect(page.getByRole('heading', { name: 'SonoLens' })).toBeVisible();
-	});
-
-	test('should redirect user with invalid token from /create to home', async ({
-		context,
-		page
-	}) => {
-		const baseURL = process.env.PLAYWRIGHT_TEST_BASE_URL || 'http://localhost:5173';
-
-		// Set invalid cookies
+	test('should refuse a made-up login', async ({ page, context, request, baseURL }) => {
+		await resetServices(request);
 		await context.addCookies([
-			{
-				name: 'spotify_access_token',
-				value: 'invalid-token',
-				url: baseURL,
-				httpOnly: true
-			}
+			{ name: 'sonolens_session', value: 'made.up', url: baseURL },
+			{ name: 'spotify_access_token', value: 'made-up', url: baseURL }
 		]);
 
 		await page.goto('/create');
-		// Expect redirect to home, possibly with error param
-		await expect(page).toHaveURL(/\/\?error=session_expired/);
+		await expect(page).toHaveURL('/?error=session_expired');
+
+		// The check that matters most: nobody can spend money on OpenAI without logging in
+		await context.addCookies([{ name: 'sonolens_session', value: 'made.up', url: baseURL }]);
+		const response = await page.request.post('/api/analyze-image', {
+			data: { image: 'aGk=', image_type: 'image/jpeg' }
+		});
+		expect(response.status()).toBe(401);
+		expect(await requestsTo(request, '/openai/chat/completions')).toEqual([]);
 	});
 });

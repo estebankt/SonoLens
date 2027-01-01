@@ -9,7 +9,10 @@
 		no_verifier: 'Session expired. Please try logging in again.',
 		token_exchange_failed: 'Failed to exchange authorization code. Please try again.',
 		profile_fetch_failed: 'Could not fetch your profile. Please try again.',
-		session_expired: 'Your session has expired. Please log in again.'
+		session_expired: 'Your session has expired. Please log in again.',
+		not_invited:
+			"Spotify only lets people I've added use this app, and your account isn't one of them. The demo works for everyone.",
+		login_unavailable: "Spotify login isn't set up on this copy of SonoLens. Try the demo instead."
 	};
 
 	const errorMessage = error ? errorMessages[error] || 'An unknown error occurred.' : null;
@@ -32,5 +35,10 @@
 			<a href="/auth/login" class="neo-button w-full sm:w-auto"> Login with Spotify </a>
 			<a href="/demo" class="neo-button-secondary w-full sm:w-auto">Try Demo (No account needed)</a>
 		</div>
+
+		<p class="mt-6 text-sm sm:text-base">
+			Spotify only allows logins from people I've added. By logging in, you agree to the
+			<a href="/privacy" class="font-bold underline">privacy policy and terms</a>.
+		</p>
 	</div>
 </div>

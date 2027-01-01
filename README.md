@@ -2,9 +2,9 @@
 
 ![CI/CD Pipeline](https://github.com/estebankt/SonoLens/actions/workflows/ci.yml/badge.svg)
 
-Translates the visual mood of an image into a Spotify playlist using AI — bridging GPT-4o Vision's scene understanding with Spotify's audio feature graph.
+Turns the mood of a photo into a Spotify playlist. An OpenAI vision model reads the photo and suggests songs, and SonoLens finds them on Spotify.
 
-**Live:** https://sono-lens.vercel.app/
+**Live:** https://sonolens.estebankt.workers.dev/
 
 ---
 
@@ -12,27 +12,29 @@ Translates the visual mood of an image into a Spotify playlist using AI — brid
 
 ### Stateless by design
 
-SonoLens has no database. Playlist state lives in Spotify. This eliminates a persistence layer entirely — session data moves through HTTP-only cookies, generated playlists are saved directly to the user's Spotify library, and the server holds no long-lived state between requests.
+SonoLens has no database. Playlist state lives in Spotify. This eliminates a persistence layer entirely — the Spotify login is kept encrypted in an HTTP-only cookie, generated playlists are saved directly to the user's Spotify library, and the server holds no long-lived state between requests.
 
-### Image-to-audio feature pipeline
+### From photo to playlist
 
-The core flow is a two-stage inference chain:
+The core flow has two steps:
 
-1. **Vision → Mood:** A compressed image (512x512, JPEG 0.7) is submitted to GPT-4o Vision with a structured prompt. The model returns a `MoodAnalysis` object — mood tags, energy level, emotional descriptors, genre seeds, and 8–12 specific seed tracks. Image downsampling at this stage saves ~20–30% on token cost with negligible quality loss.
+1. **Photo → Mood:** A compressed image (512x512, JPEG 0.7) is submitted to an OpenAI vision model (`gpt-6-luna`) with a structured prompt. The model returns a `MoodAnalysis` object — mood tags, energy level, emotional descriptors, genre seeds, and 8–12 specific seed tracks. Image downsampling at this stage saves ~20–30% on token cost with negligible quality loss.
 
-2. **Mood → Tracks:** The API maps mood descriptors to Spotify audio parameters (valence, energy, danceability) via keyword inference, then searches Spotify for the AI-specified seed tracks in parallel batches of 5. This replaces Spotify's `/recommendations` endpoint, which proved unreliable and has since been deprecated in the API.
+2. **Mood → Tracks:** The server searches Spotify for the suggested songs, five at a time, and leaves out the ones it can't find. This replaces Spotify's `/recommendations` endpoint, which proved unreliable and has since been deprecated in the API.
 
 ### OAuth 2.0 PKCE — no client secret in-flight
 
-Spotify authentication uses PKCE: a `code_verifier` is generated client-side, hashed to a `code_challenge`, and the authorization code is exchanged server-side. The client secret is never transmitted to the browser. Tokens are stored in HTTP-only cookies, not `localStorage`.
+Spotify authentication uses PKCE: the server generates a `code_verifier` and sends Spotify only its hash. To exchange the authorization code for tokens, it has to show the original. There is no client secret to leak. Both tokens are encrypted (AES-GCM) in one HTTP-only cookie, so only a login that went through SonoLens is accepted, and a made-up cookie can't reach the endpoints that cost money.
 
-### Demo mode without mocking the AI
+Spotify's tokens last an hour. The server renews them five minutes early and stores the new refresh token Spotify sends back, because the old one stops working.
 
-Spotify's development quota limits OAuth access to 25 whitelisted accounts. Demo mode (`/demo` route, `demo_mode` cookie) bypasses Spotify calls with fixture data while keeping the real OpenAI analysis path active. This lets visitors experience the full AI output without requiring a whitelisted Spotify account.
+### A demo for everyone else
 
-### Graceful degradation on OpenAI failures
+Spotify limits this app to its owner and five people they add. The demo (`/demo` route, `demo_mode` cookie) runs the whole flow with sample data and no login, so anyone can try it. It doesn't call OpenAI or Spotify's API.
 
-The image analysis endpoint tries `gpt-4o` → `gpt-4-turbo` → `gpt-4-vision-preview` in sequence, handling content filter rejections, oversized responses, and empty completions at each stage. Playlist cover image upload is similarly treated as non-fatal — failure there does not block playlist creation.
+### Cover upload can fail
+
+Uploading the photo as the playlist's cover is treated as non-fatal: if it fails, the playlist is still saved.
 
 ---
 
@@ -43,11 +45,11 @@ The image analysis endpoint tries `gpt-4o` → `gpt-4-turbo` → `gpt-4-vision-p
 | Framework | SvelteKit 2 (SSR + CSR hybrid) |
 | Language | TypeScript (strict mode) |
 | Styling | Tailwind CSS 4 |
-| AI | OpenAI GPT-4o Vision |
+| AI | OpenAI vision model (`gpt-6-luna`) |
 | Music | Spotify Web API + Web Playback SDK |
 | Unit Testing | Vitest 4 + Testing Library |
 | E2E Testing | Playwright |
-| Deployment | Vercel (adapter-vercel, Node.js runtime) |
+| Deployment | Cloudflare Workers |
 
 ---
 
@@ -55,22 +57,21 @@ The image analysis endpoint tries `gpt-4o` → `gpt-4-turbo` → `gpt-4-vision-p
 
 ### Testing
 
-203 unit tests cover the three core utility domains: image processing, mood-to-audio-feature mapping, and the Spotify API client wrapper. API endpoint tests use fixture-based mocks with a shared `sveltekit-mocks.ts` helper to simulate `RequestEvent`.
+Unit tests cover image processing, the Spotify client, the login session, the API endpoints and the release script.
 
-17 Playwright E2E tests cover the four critical paths: landing page, full creation flow, dashboard, and protected route redirection. E2E auth uses direct cookie injection (mock tokens) rather than real OAuth, keeping tests deterministic and CI-safe. API calls are intercepted via `page.route()`.
+Browser tests (Playwright) run the built app on the Workers runtime. A small local server stands in for Spotify and OpenAI, so the tests go through the real login, token renewal, search and save code. A separate set of smoke tests can check any running copy of the site, and every release has to pass them.
 
-See [`docs/TestingGuide.md`](./docs/TestingGuide.md) for framework configuration and [`docs/TestingPlan.md`](./docs/TestingPlan.md) for the mocking strategy.
+See [`docs/TestingGuide.md`](./docs/TestingGuide.md).
 
 ### CI/CD
 
-GitHub Actions pipeline with five jobs:
+- **Lint** and **unit tests** run in parallel on every pull request.
+- **Build** runs once, and the result is signed. Every later job checks the signature and uses that build.
+- **Preview:** each pull request gets its own address, without the production secrets, and has to pass the smoke tests there.
+- **Browser tests** run against the same build.
+- **Release:** a merge to `main` goes to 0% of visitors for smoke tests, then 10%, then 100%. If a step fails, everyone goes back to the previous version.
 
-- **Lint** and **Test** run in parallel on every push.
-- **Build** (`tsc` + Vite) gates on both passing.
-- **Deploy Preview** triggers on PRs, posts the URL as a PR comment, and feeds it to the E2E job.
-- **Deploy Production** triggers on merge to `main`.
-
-E2E tests run against the preview deployment, not production. Concurrency is scoped per `github.ref` with cancellation on superseding pushes.
+See [`docs/Deploying.md`](./docs/Deploying.md) for the setup and the reasoning.
 
 ### Linting & Formatting
 
@@ -80,29 +81,20 @@ ESLint with `@typescript-eslint` and the Svelte parser, enforced in CI. Prettier
 
 ## Getting Started
 
-Requires a Spotify Developer application (redirect URI: `http://127.0.0.1:5173/auth/callback`) and an OpenAI API key with `gpt-4o` access.
+Requires Node 24.2 or newer, a Spotify app (redirect URI: `http://127.0.0.1:5173/auth/callback`) and an OpenAI API key. Spotify only allows apps whose owner has Premium.
 
 ```bash
 git clone https://github.com/estebankt/SonoLens.git
 cd SonoLens
 npm install
-cp .env.example .env
-```
-
-Populate `.env`:
-
-```env
-SPOTIFY_CLIENT_ID=
-SPOTIFY_CLIENT_SECRET=
-SPOTIFY_REDIRECT_URI=http://127.0.0.1:5173/auth/callback
-OPENAI_API_KEY=
-OPENAI_MODEL=gpt-4o
+cp .env.example .env   # then fill it in
 ```
 
 ```bash
 npm run dev        # http://127.0.0.1:5173
 npm run test       # unit tests
-npm run test:e2e   # E2E (requires running dev server or sets one up automatically)
+npm run test:e2e   # builds the app and runs the browser tests
+npm run preview    # the built app on the Workers runtime
 npm run check      # TypeScript
 npm run lint       # ESLint + Prettier check
 ```
@@ -115,8 +107,9 @@ Detailed technical documentation is scoped to the relevant subdirectory rather t
 
 | Document | Contents |
 |---|---|
-| [`docs/TestingGuide.md`](./docs/TestingGuide.md) | Test structure, Vitest/Playwright config, auth mocking |
-| [`docs/TestingPlan.md`](./docs/TestingPlan.md) | E2E strategy, API interception patterns |
+| [`docs/Deploying.md`](./docs/Deploying.md) | Cloudflare setup, previews, how a release works |
+| [`docs/TestingGuide.md`](./docs/TestingGuide.md) | Test structure, stand-ins for Spotify and OpenAI |
+| [`docs/TestingPlan.md`](./docs/TestingPlan.md) | The original plan for browser tests, from when the site ran on Vercel |
 | [`docs/CoveragePlan.md`](./docs/CoveragePlan.md) | Coverage targets by module |
 
 ---

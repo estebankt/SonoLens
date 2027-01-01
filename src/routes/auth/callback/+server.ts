@@ -1,16 +1,18 @@
 import { redirect } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getTokensFromSpotify } from '$lib/spotify';
-import { SPOTIFY_CLIENT_ID, SPOTIFY_REDIRECT_URI } from '$env/static/private';
+import { getTokensFromSpotify, getUserProfile } from '$lib/spotify';
+import { required, spotifyRedirectUri } from '$lib/server/config';
+import { cookieOptions, redirectOnSpotifyError, saveSession } from '$lib/server/session';
 
-export const GET: RequestHandler = async ({ url, cookies }) => {
+export const GET: RequestHandler = async (event) => {
+	const { url, cookies } = event;
 	const code = url.searchParams.get('code');
 	const error = url.searchParams.get('error');
 
 	// Handle authorization errors
 	if (error) {
 		console.error('Spotify authorization error:', error);
-		throw redirect(302, '/?error=' + error);
+		throw redirect(302, '/?error=' + encodeURIComponent(error));
 	}
 
 	if (!code) {
@@ -24,12 +26,8 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		throw redirect(302, '/?error=no_verifier');
 	}
 
-	console.log('Attempting token exchange with:', {
-		hasCode: !!code,
-		hasVerifier: !!codeVerifier,
-		clientId: SPOTIFY_CLIENT_ID,
-		redirectUri: SPOTIFY_REDIRECT_URI
-	});
+	// The verifier works once
+	cookies.delete('spotify_code_verifier', cookieOptions(url));
 
 	let tokens;
 	try {
@@ -37,39 +35,26 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		tokens = await getTokensFromSpotify(
 			code,
 			codeVerifier,
-			SPOTIFY_CLIENT_ID,
-			SPOTIFY_REDIRECT_URI
+			required('SPOTIFY_CLIENT_ID'),
+			spotifyRedirectUri(url)
 		);
-	} catch (err: any) {
-		console.error('Token exchange error details:', {
-			message: err.message,
-			stack: err.stack,
-			error: err
-		});
+	} catch (err) {
+		console.error('Token exchange failed:', err);
 		throw redirect(302, '/?error=token_exchange_failed');
 	}
 
-	console.log('Token exchange successful');
+	// Logging in works for anyone. Only a real request shows whether Spotify lets them use the app.
+	try {
+		await getUserProfile(tokens.access_token);
+	} catch (err) {
+		console.error('Spotify refused the first request after login:', err);
+		redirectOnSpotifyError(event, err);
+	}
 
-	// Store tokens in secure cookies
-	cookies.set('spotify_access_token', tokens.access_token, {
-		httpOnly: true,
-		secure: false, // Set to true in production
-		path: '/',
-		sameSite: 'lax',
-		maxAge: tokens.expires_in
-	});
+	await saveSession(event, tokens);
 
-	cookies.set('spotify_refresh_token', tokens.refresh_token, {
-		httpOnly: true,
-		secure: false, // Set to true in production
-		path: '/',
-		sameSite: 'lax',
-		maxAge: 60 * 60 * 24 * 30 // 30 days
-	});
-
-	// Clear the code_verifier cookie
-	cookies.delete('spotify_code_verifier', { path: '/' });
+	// Someone who tried the demo first should now get the real thing
+	cookies.delete('demo_mode', cookieOptions(url));
 
 	// Redirect to dashboard
 	throw redirect(302, '/dashboard');

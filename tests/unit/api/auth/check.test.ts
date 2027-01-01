@@ -1,75 +1,58 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { GET } from '../../../../src/routes/api/auth/check/+server';
 import {
 	createMockRequestEvent,
 	createMockCookies
 } from '../../../../tests/unit/helpers/sveltekit-mocks';
 
+vi.mock('$lib/server/session', () => ({
+	getAccessToken: vi.fn()
+}));
+
+import { getAccessToken } from '$lib/server/session';
+
 describe('API: /api/auth/check', () => {
 	beforeEach(() => {
-		// Clear any state between tests
+		vi.clearAllMocks();
 	});
 
 	describe('GET', () => {
-		it('should return authenticated: true when access token exists', async () => {
-			const mockEvent = createMockRequestEvent({
-				cookies: createMockCookies({ access: 'mock-access-token' })
-			});
+		it('should give the player a token when logged in', async () => {
+			vi.mocked(getAccessToken).mockResolvedValue('mock-access-token');
 
-			const response = await GET(mockEvent as any);
-			const data = await response.json();
+			const response = await GET(createMockRequestEvent() as any);
 
 			expect(response.status).toBe(200);
-			expect(data.authenticated).toBe(true);
-			expect(data.accessToken).toBe('mock-access-token');
+			expect(await response.json()).toEqual({
+				authenticated: true,
+				accessToken: 'mock-access-token'
+			});
 		});
 
-		it('should return authenticated: true when only refresh token exists', async () => {
-			const mockEvent = createMockRequestEvent({
-				cookies: createMockCookies({ refresh: 'mock-refresh-token' })
-			});
+		it('should tell browsers and proxies not to store the token', async () => {
+			vi.mocked(getAccessToken).mockResolvedValue('mock-access-token');
 
-			const response = await GET(mockEvent as any);
-			const data = await response.json();
+			const response = await GET(createMockRequestEvent() as any);
 
-			expect(response.status).toBe(200);
-			expect(data.authenticated).toBe(true);
+			expect(response.headers.get('cache-control')).toBe('no-store');
 		});
 
-		it('should not include accessToken when only refresh token exists', async () => {
-			const mockEvent = createMockRequestEvent({
-				cookies: createMockCookies({ refresh: 'mock-refresh-token' })
-			});
+		it('should return authenticated: false with 401 status when logged out', async () => {
+			vi.mocked(getAccessToken).mockResolvedValue(null);
 
-			const response = await GET(mockEvent as any);
-			const data = await response.json();
-
-			expect(data.accessToken).toBeUndefined();
-		});
-
-		it('should return authenticated: false with 401 status when no tokens exist', async () => {
-			const mockEvent = createMockRequestEvent({
-				cookies: createMockCookies({}) // No tokens
-			});
-
-			const response = await GET(mockEvent as any);
-			const data = await response.json();
+			const response = await GET(createMockRequestEvent() as any);
 
 			expect(response.status).toBe(401);
-			expect(data.authenticated).toBe(false);
+			expect(await response.json()).toEqual({ authenticated: false });
 		});
 
-		it('should prioritize access token over refresh token', async () => {
-			const mockEvent = createMockRequestEvent({
-				cookies: createMockCookies({ access: 'mock-access', refresh: 'mock-refresh' })
-			});
+		it('should say so in the demo, without a token', async () => {
+			const cookies = createMockCookies({ demo_mode: 'true' });
 
-			const response = await GET(mockEvent as any);
-			const data = await response.json();
+			const response = await GET(createMockRequestEvent({ cookies }) as any);
 
-			expect(response.status).toBe(200);
-			expect(data.authenticated).toBe(true);
-			expect(data.accessToken).toBe('mock-access');
+			expect(await response.json()).toEqual({ authenticated: true, isDemo: true });
+			expect(getAccessToken).not.toHaveBeenCalled();
 		});
 	});
 });

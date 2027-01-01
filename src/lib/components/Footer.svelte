@@ -6,8 +6,8 @@
 		<!-- Left: Copyright -->
 		<div class="text-lg font-bold text-neo-black">© MARIO GUILLEN - 2025</div>
 
-		<!-- Middle: Personal Website -->
-		<div class="text-lg font-bold">
+		<!-- Middle: Personal Website and Privacy -->
+		<div class="text-lg font-bold flex flex-wrap justify-center gap-x-4">
 			<a
 				href="https://www.mariocodes.space"
 				target="_blank"
@@ -15,6 +15,9 @@
 				class="text-neo-black hover:bg-neo-accent transition-colors px-2 py-1 decoration-4 underline-offset-4"
 			>
 				https://www.mariocodes.space
+			</a>
+			<a href="/privacy" class="text-neo-black hover:bg-neo-accent transition-colors px-2 py-1">
+				Privacy
 			</a>
 		</div>
 

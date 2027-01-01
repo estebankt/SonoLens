@@ -13,10 +13,13 @@
 npm test
 npm run test:watch
 
-# E2E tests
+# Browser tests (builds the app first)
 npm run test:e2e
 npm run test:e2e:ui
 npm run test:e2e:headed
+
+# Smoke tests against a running site
+PLAYWRIGHT_TEST_BASE_URL=https://example.workers.dev npm run test:smoke
 
 # Type checking
 npm run check
@@ -30,20 +33,25 @@ npm run lint
 Unit tests live in two places:
 
 - `src/lib/utils/` — pure utility functions tested alongside source
-- `tests/unit/` — everything else (API endpoints, Spotify client, helpers)
+- `tests/unit/` — everything else (API endpoints, login, Spotify client, release script, helpers)
 
 ```
 tests/unit/
 ├── api/
 │   ├── analyze-image/analyze-image.test.ts
 │   ├── auth/check.test.ts
-│   ├── auth/refresh.test.ts
 │   └── spotify/
 │       ├── create-playlist.test.ts
 │       ├── recommend.test.ts
 │       └── search-tracks.test.ts
+├── auth/
+│   └── login-flow.test.ts      — /auth/login and /auth/callback
+├── server/
+│   ├── ai.test.ts
+│   └── session.test.ts         — the encrypted cookie and token renewal
 ├── lib/
 │   └── spotify.test.ts
+├── release.test.ts             — scripts/release.ts, including every rollback
 └── helpers/
     ├── fixtures.ts
     ├── mocks.ts
@@ -54,90 +62,50 @@ src/lib/utils/
 └── mood-to-spotify.test.ts
 ```
 
-**Current total: 203 unit tests across 9 test files.**
-
-### Coverage by area
-
-| Area | Tests | Notes |
-|---|---|---|
-| `mood-to-spotify` utilities | 53 | Pure functions, energy/valence/genre mapping |
-| Spotify client functions | 46 | Token exchange, search, playlist management |
-| Image utilities | 53 | Validation, compression, base64 conversion |
-| API: create-playlist | 15 | Auth, input validation, Spotify flow |
-| API: analyze-image | 10 | Auth, image type validation, AI error handling |
-| API: recommend | 8 | Auth, batch processing, track filtering |
-| API: auth/check | 5 | Token presence checks |
-| API: auth/refresh | 7 | Token refresh, cookie updates, error paths |
-| API: search-tracks | 6 | Search query handling |
+Tests for server code that uses `crypto` start with `// @vitest-environment node`. The rest run in jsdom.
 
 ---
 
-## E2E test structure
+## Browser tests
+
+There are two Playwright projects:
 
 ```
-tests/e2e/
-├── landing.spec.ts        — homepage, error states, demo button
-├── core-flow.spec.ts      — authenticated create flow (upload → analyze → generate → save)
-├── dashboard.spec.ts      — user profile, top artists/tracks, recently played
-├── protected-routes.spec.ts — unauthenticated redirects
-└── fixtures/
-    ├── auth.ts            — cookie-based auth bypass
-    ├── mock-data.ts       — mock API responses
-    └── test-images.ts     — base64 test images
+tests/
+├── e2e/                       — the built app on the Workers runtime, with stand-ins
+│   ├── core-flow.spec.ts      — upload → analyze → generate → save
+│   ├── dashboard.spec.ts      — profile, top artists/tracks, recently played
+│   ├── landing.spec.ts        — homepage, error states, demo button
+│   ├── login.spec.ts          — login, renewal, logout, people Spotify refuses
+│   ├── protected-routes.spec.ts
+│   ├── fake-services.ts       — stands in for Spotify and OpenAI
+│   ├── worker.env             — made-up secrets for the app under test
+│   └── fixtures/
+└── smoke/                     — needs only a running site
+    └── smoke.spec.ts
 ```
 
-**Current total: 17 E2E tests across 4 spec files.**
+### Stand-ins for Spotify and OpenAI
 
-### Authentication strategy
+`tests/e2e/fake-services.ts` is a small server that answers like Spotify and OpenAI. The app is started with its addresses pointed there, so the tests log in the way a visitor does and nothing in the app is mocked. It copies the Spotify rules that have broken the app before:
 
-E2E tests bypass OAuth by injecting mock Spotify cookies directly:
+- a refresh token stops working once a new one was sent
+- people the owner hasn't added get a 403 on their first request, not during login
+- endpoints Spotify removed answer 404
 
-```typescript
-// tests/e2e/fixtures/auth.ts
-await context.addCookies([
-  { name: 'spotify_access_token', value: 'mock-access-token-for-e2e-tests', ... },
-  { name: 'spotify_refresh_token', value: 'mock-refresh-token', ... }
-]);
-```
+A test can change its behaviour with `resetServices(request, { tokenSeconds: 60 })` and see what the app asked for with `requestsTo(request, '/v1/me/playlists')`.
 
-The value `mock-access-token-for-e2e-tests` is checked in server load functions to return mock data instead of calling Spotify.
+Spotify doesn't allow automated plays, so no test loads its player.
 
-Demo mode tests use the `/demo` route which sets a `demo_mode` cookie server-side.
+### Smoke tests
 
-### API mocking strategy
-
-E2E tests use `page.route()` to intercept network requests:
-
-```typescript
-await page.route('**/api/analyze-image', async (route) => {
-  await route.fulfill({
-    status: 200,
-    body: JSON.stringify({ success: true, mood_analysis: MOCK_MOOD_ANALYSIS })
-  });
-});
-```
+They run against previews and against each new version before visitors get it, so they can't need a Spotify account or change anything. They block requests to other companies' sites: a release shouldn't fail because one of those is down.
 
 ---
 
 ## Test configuration
 
-### `vitest.config.ts`
-
-```typescript
-{
-  include: ['src/**/*.{test,spec}.{js,ts}', 'tests/**/*.{test,spec}.{js,ts}'],
-  exclude: [
-    '**/node_modules/**',
-    '**/dist/**',
-    '**/.svelte-kit/**',
-    'src/lib/server/**/*.test.ts',  // server-only tests excluded (jsdom limitation)
-    'tests/example.test.ts'
-  ],
-  environment: 'jsdom',
-  globals: true,
-  setupFiles: ['./vitest-setup.ts']
-}
-```
+`vitest.config.ts` runs `src/**` and `tests/unit/**`. `playwright.config.ts` runs the two browser projects, and starts the stand-ins and the app unless `PLAYWRIGHT_TEST_BASE_URL` points at a running site.
 
 ### `vitest-setup.ts`
 
@@ -147,13 +115,10 @@ Sets up Testing Library matchers and mocks for canvas/Image APIs used by image c
 
 ## CI/CD
 
-Unit tests and E2E tests run on every push and pull request. See `.github/workflows/ci.yml`.
-
-E2E tests run against a local preview server (not the deployed Vercel environment) for speed and reliability.
+Unit, browser and smoke tests run on every pull request, and again before a release. See [Deploying.md](./Deploying.md) and `.github/workflows/ci.yml`.
 
 ---
 
 ## Known limitations
 
-- Server-side tests importing `$env/static/private` or the OpenAI SDK are excluded from the jsdom environment (`src/lib/server/`). These require a separate server test config to run.
 - Svelte 5 component tests are not set up — the Testing Library integration needs updating for Svelte 5 runes.

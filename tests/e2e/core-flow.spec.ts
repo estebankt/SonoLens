@@ -1,66 +1,14 @@
 import { test, expect } from '@playwright/test';
-import { authenticateUser } from './fixtures/auth';
-import {
-	MOCK_MOOD_ANALYSIS,
-	MOCK_TRACKS,
-	MOCK_USER_PROFILE,
-	MOCK_SAVED_PLAYLIST
-} from './fixtures/mock-data';
+import { MOCK_MOOD_ANALYSIS, MOCK_TRACKS } from './fixtures/mock-data';
+import { logIn, requestsTo, resetServices } from './fixtures/services';
 
 test.describe('Core Flow (Authenticated)', () => {
-	test.beforeEach(async ({ page, context }) => {
-		// Set up authentication cookies
-		await authenticateUser(context);
+	test.beforeEach(async ({ page, request }) => {
+		await resetServices(request);
+		await logIn(page);
 
-		// Mock all API endpoints
-		await page.route('**/api/auth/check', async (route) => {
-			await route.fulfill({
-				status: 200,
-				contentType: 'application/json',
-				body: JSON.stringify({ authenticated: true })
-			});
-		});
-
-		await page.route('**/api/me', async (route) => {
-			await route.fulfill({
-				status: 200,
-				contentType: 'application/json',
-				body: JSON.stringify(MOCK_USER_PROFILE)
-			});
-		});
-
-		await page.route('**/api/analyze-image', async (route) => {
-			await route.fulfill({
-				status: 200,
-				contentType: 'application/json',
-				body: JSON.stringify({
-					success: true,
-					mood_analysis: MOCK_MOOD_ANALYSIS
-				})
-			});
-		});
-
-		await page.route('**/api/spotify/recommend', async (route) => {
-			await route.fulfill({
-				status: 200,
-				contentType: 'application/json',
-				body: JSON.stringify({
-					success: true,
-					tracks: MOCK_TRACKS
-				})
-			});
-		});
-
-		await page.route('**/api/spotify/create-playlist', async (route) => {
-			await route.fulfill({
-				status: 200,
-				contentType: 'application/json',
-				body: JSON.stringify({
-					success: true,
-					playlist: MOCK_SAVED_PLAYLIST
-				})
-			});
-		});
+		// The player's script comes straight from Spotify, whose rules don't allow automated plays
+		await page.route('https://sdk.scdn.co/**', (route) => route.abort());
 	});
 
 	test('should access create page when authenticated', async ({ page }) => {
@@ -88,7 +36,10 @@ test.describe('Core Flow (Authenticated)', () => {
 		await expect(uploadLabel).toBeVisible();
 	});
 
-	test('should complete full flow: upload → analyze → generate → save', async ({ page }) => {
+	test('should complete full flow: upload → analyze → generate → save', async ({
+		page,
+		request
+	}) => {
 		await page.goto('/create');
 		await page.waitForLoadState('networkidle'); // Ensure page is fully loaded/hydrated
 
@@ -167,11 +118,21 @@ test.describe('Core Flow (Authenticated)', () => {
 		});
 
 		// Verify link to Spotify is present
-		// Using getByText because the element appears as 'generic' in the snapshot
-		const spotifyLink = page.getByText('Open in Spotify');
-		await expect(spotifyLink).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Open in Spotify' })).toHaveAttribute(
+			'href',
+			'https://open.spotify.com/playlist/saved-playlist'
+		);
 
-		// Optional: Check if it's a link or wrapped in one
-		// await expect(spotifyLink.locator('xpath=..')).toHaveAttribute('href', MOCK_SAVED_PLAYLIST.external_urls.spotify);
+		// 7. Verify what Spotify and OpenAI were asked for
+		const [analysis] = await requestsTo(request, '/openai/chat/completions');
+		expect(analysis.body.model).toBe('gpt-6-luna');
+
+		const [created] = await requestsTo(request, '/v1/me/playlists');
+		expect(created.body.name).toBe(MOCK_MOOD_ANALYSIS.suggested_playlist_title);
+
+		const [added] = await requestsTo(request, '/v1/playlists/saved-playlist/items');
+		expect(added.body.uris).toContain(MOCK_TRACKS[0].uri);
+
+		expect(await requestsTo(request, '/v1/playlists/saved-playlist/images')).toHaveLength(1);
 	});
 });
